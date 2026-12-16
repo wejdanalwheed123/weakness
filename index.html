@@ -476,6 +476,10 @@ const DEFAULT_ROSTER = {
 const NAME_FIXES={"مالك محمد ضاحي العنزي":"ملاك محمد ضاحي العنزي","النا مشوح مانع العنزي":"لانا مشوح مانع العنزي","النا مهنا عبدالرزاق العنزي":"لانا مهنا عبدالرزاق العنزي"};
 const REMOVED_STUDENTS=["الريم فهد ناصر الصنيدح","درة فهد ناصر الصنيدح"];
 Object.keys(DEFAULT_ROSTER).forEach(c=>{DEFAULT_ROSTER[c]=DEFAULT_ROSTER[c].filter(n=>!REMOVED_STUDENTS.includes(n)).map(n=>NAME_FIXES[n]||n);});
+const DEFAULT_SUBJECTS=[{id:'sub_ar',name:'لغة عربية'},{id:'sub_sci',name:'علوم'},{id:'sub_math',name:'رياضيات'},{id:'sub_isl',name:'إسلامية'},{id:'sub_en',name:'لغة إنجليزية'}];
+function ensureSubjects(){let ch=false;(DATA.students||[]).forEach(s=>{const arr=DATA.subjects[s.id]=DATA.subjects[s.id]||[];
+  DEFAULT_SUBJECTS.forEach(d=>{if(!arr.some(x=>x.id===d.id||(x.name||'').trim()===d.name)){arr.push({id:d.id,name:d.name});ch=true}});
+  if(!DATA.entries[s.id])DATA.entries[s.id]=[];});return ch}
 function fixStudentNames(){let ch=false;(DATA.students||[]).forEach(s=>{if(NAME_FIXES[s.name]){s.name=NAME_FIXES[s.name];ch=true}});return ch}
 let DATA = { students: [], subjects: {}, entries: {} };
 // subjects: { studentId: [ {id,name} ] }
@@ -488,7 +492,7 @@ async function loadData(){
     if(raw){
       DATA = JSON.parse(raw);
       DATA.students=DATA.students||[];DATA.subjects=DATA.subjects||{};DATA.entries=DATA.entries||{};
-      fixStudentNames();
+      fixStudentNames(); ensureSubjects();
     }
   }catch(e){ /* no data yet */ }
 }
@@ -547,6 +551,7 @@ async function bootSync(){
     const live=!snap.metadata.fromCache; setBadge(live);
     if(live && !syncReady){ syncReady=true; changed=true; }
     if(fixStudentNames()) changed=true;
+    if(ensureSubjects()) changed=true;
     if(changed){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(DATA)); }catch(e){} try{ renderAll(); }catch(e){} }
     if(syncReady) pushChanges();
   }, err=>{ setBadge(false, err&&err.code==='permission-denied'?'الحفظ المشترك مرفوض':'غير متصل ('+((err&&err.code)||'؟')+') — يُحفظ على الجهاز'); });
@@ -933,7 +938,7 @@ async function addStudent(){
   if(!name) return;
   const id = uid();
   DATA.students.push({id, name});
-  DATA.subjects[id] = [];
+  DATA.subjects[id] = DEFAULT_SUBJECTS.map(d=>({id:d.id,name:d.name}));
   DATA.entries[id] = [];
   await saveData();
   closeModal('modalStudent');
