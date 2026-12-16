@@ -7,7 +7,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;900&family=Markazi+Text:wght@500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/10.12.2/firebase-app-compat.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/10.12.2/firebase-firestore-compat.min.js"></script>
 <style>
+  #syncBadge{position:fixed;top:6px;left:8px;z-index:900;font-size:11px;font-weight:700;padding:4px 10px;border-radius:99px;font-family:inherit}
+  #syncBadge.on{background:#DDEFE6;color:#1F4E42}#syncBadge.off{background:#F9E3DF;color:#B4443A}
   :root{
     --paper:#F2F4F0;
     --paper-2:#E9ECE6;
@@ -315,6 +319,7 @@
 </style>
 </head>
 <body>
+<div id="syncBadge" class="off">…</div>
 
 <header class="top">
   <div class="top-inner">
@@ -468,6 +473,10 @@ const DEFAULT_ROSTER = {
   "الصف الثالث المتوسط": ["تالا سهيل عبدالله الحديثي","جود عبدالحكيم منصور الكامل","جودي مهنا سالم العنزي","ريسان احمد العنزي","سلمى وائل محمد عوض","طرفة عبدالله سالم اللحيدان","عالية عماد فرحان العنزي","غزل سعود برجس العنزي","ميهاف ناصر محمد العميم"],
   "الصف الأول الثانوي": ["العنود رياض احمد الفريح","دانة فهد الحربي","ريتال خالد حمدان العنزي","ريفال خالد حمدان العنزي","سدن خالد فرحة الغامدي","شهد صالح محمد الشهري","ضي عبدالله مضحي الشهري","كيان محمود بستان العنزي","لتين مفضي عوض العنزي"]
 };
+const NAME_FIXES={"مالك محمد ضاحي العنزي":"ملاك محمد ضاحي العنزي","النا مشوح مانع العنزي":"لانا مشوح مانع العنزي","النا مهنا عبدالرزاق العنزي":"لانا مهنا عبدالرزاق العنزي"};
+const REMOVED_STUDENTS=["الريم فهد ناصر الصنيدح","درة فهد ناصر الصنيدح"];
+Object.keys(DEFAULT_ROSTER).forEach(c=>{DEFAULT_ROSTER[c]=DEFAULT_ROSTER[c].filter(n=>!REMOVED_STUDENTS.includes(n)).map(n=>NAME_FIXES[n]||n);});
+function fixStudentNames(){let ch=false;(DATA.students||[]).forEach(s=>{if(NAME_FIXES[s.name]){s.name=NAME_FIXES[s.name];ch=true}});return ch}
 let DATA = { students: [], subjects: {}, entries: {} };
 // subjects: { studentId: [ {id,name} ] }
 // entries:  { studentId: [ {id, subjectId, category, level, note, date} ] }  level: 'weak'|'good'|'verygood'|'excellent'|null
@@ -478,6 +487,8 @@ async function loadData(){
     const raw = localStorage.getItem(STORE_KEY);
     if(raw){
       DATA = JSON.parse(raw);
+      DATA.students=DATA.students||[];DATA.subjects=DATA.subjects||{};DATA.entries=DATA.entries||{};
+      fixStudentNames();
     }
   }catch(e){ /* no data yet */ }
 }
@@ -485,7 +496,62 @@ async function saveData(){
   try{
     localStorage.setItem(STORE_KEY, JSON.stringify(DATA));
   }catch(e){ console.error('تعذر الحفظ / Save failed', e); }
+  try{ pushChanges(); }catch(e){}
 }
+
+/* ---------------- Firebase sync (same project as the other sites) ---------------- */
+const FB={apiKey:"AIzaSyBMvigdfhcb0f9ng25MFT30-TgBUvMa5wc",authDomain:"claseera.firebaseapp.com",projectId:"claseera",storageBucket:"claseera.firebasestorage.app",messagingSenderId:"922572919373",appId:"1:922572919373:web:fec359e7537d32774a0204"};
+const SYNC_COL='tracker_students', SYNCED_KEY='tracker-synced-v1';
+let fdb=null, syncReady=false, lastSynced={};
+let syncedIds=new Set(); try{ syncedIds=new Set(JSON.parse(localStorage.getItem(SYNCED_KEY)||'[]')); }catch(e){}
+function markSynced(id){ syncedIds.add(id); try{ localStorage.setItem(SYNCED_KEY, JSON.stringify(Array.from(syncedIds))); }catch(e){} }
+function setBadge(on,msg){ const el=document.getElementById('syncBadge'); if(!el) return; el.className=on?'on':'off'; el.textContent=msg||(on?'متزامن ✓':'غير متصل — يُحفظ على الجهاز'); }
+function stuDoc(s){ return {name:s.name||'', subjects:DATA.subjects[s.id]||[], entries:DATA.entries[s.id]||[]}; }
+function pushChanges(){
+  if(!fdb||!syncReady) return;
+  const col=fdb.collection(SYNC_COL), ids=new Set();
+  const fail=()=>setBadge(false,'لم يُرسل — تأكدي من الإنترنت');
+  DATA.students.forEach(s=>{
+    ids.add(s.id);
+    const doc=stuDoc(s), str=JSON.stringify(doc);
+    if(lastSynced[s.id]===str) return;
+    lastSynced[s.id]=str; markSynced(s.id);
+    col.doc(s.id).set(doc).catch(fail);
+  });
+  Object.keys(lastSynced).forEach(id=>{ if(!ids.has(id)){ delete lastSynced[id]; col.doc(id).delete().catch(fail); } });
+}
+async function bootSync(){
+  if(!window.firebase){ setBadge(false); return; }
+  try{
+    firebase.initializeApp(FB); fdb=firebase.firestore();
+    try{ fdb.settings({experimentalAutoDetectLongPolling:true, merge:true}); }catch(e){}
+    try{ await fdb.enablePersistence({synchronizeTabs:true}); }catch(e){}
+  }catch(e){ fdb=null; setBadge(false); return; }
+  fdb.collection(SYNC_COL).onSnapshot({includeMetadataChanges:true}, snap=>{
+    let changed=false;
+    snap.docChanges().forEach(ch=>{
+      const id=ch.doc.id;
+      if(ch.type==='removed'){
+        if(ch.doc.metadata.hasPendingWrites) return;
+        const i=DATA.students.findIndex(s=>s.id===id);
+        if(i>=0){ DATA.students.splice(i,1); delete DATA.subjects[id]; delete DATA.entries[id]; changed=true; if(selectedStudentId===id) selectedStudentId=null; }
+        delete lastSynced[id]; return;
+      }
+      if(ch.doc.metadata.hasPendingWrites) return;
+      const d=ch.doc.data()||{}, local=DATA.students.find(s=>s.id===id);
+      if(local && !syncedIds.has(id)) return;          // first meeting: this device's data wins, it gets uploaded below
+      if(local) local.name=d.name; else DATA.students.push({id,name:d.name});
+      DATA.subjects[id]=d.subjects||[]; DATA.entries[id]=d.entries||[];
+      lastSynced[id]=JSON.stringify(stuDoc({id,name:d.name})); markSynced(id); changed=true;
+    });
+    const live=!snap.metadata.fromCache; setBadge(live);
+    if(live && !syncReady){ syncReady=true; changed=true; }
+    if(fixStudentNames()) changed=true;
+    if(changed){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(DATA)); }catch(e){} try{ renderAll(); }catch(e){} }
+    if(syncReady) pushChanges();
+  }, err=>{ setBadge(false, err&&err.code==='permission-denied'?'الحفظ المشترك مرفوض':'غير متصل ('+((err&&err.code)||'؟')+') — يُحفظ على الجهاز'); });
+}
+window.addEventListener('online',()=>{ if(fdb) setBadge(true,'جاري المزامنة…'); });
 
 const CATS = ['واجبات','اختبارات','مشاركة','سلوك'];
 const CAT_LABEL = {'واجبات':'Homework','اختبارات':'Tests','مشاركة':'Participation','سلوك':'Behavior'};
@@ -958,6 +1024,7 @@ document.getElementById('searchInput').addEventListener('input', renderStudentLi
 (async function init(){
   await loadData();
   renderAll();
+  bootSync();
 })();
 </script>
 </body>
