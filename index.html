@@ -535,11 +535,20 @@ const NAME_FIXES={"مالك محمد ضاحي العنزي":"ملاك محمد �
 const REMOVED_STUDENTS=["الريم فهد ناصر الصنيدح","درة فهد ناصر الصنيدح"];
 Object.keys(DEFAULT_ROSTER).forEach(c=>{DEFAULT_ROSTER[c]=DEFAULT_ROSTER[c].filter(n=>!REMOVED_STUDENTS.includes(n)).map(n=>NAME_FIXES[n]||n);});
 const DEFAULT_SUBJECTS=[{id:'sub_ar',name:'لغة عربية'},{id:'sub_sci',name:'علوم'},{id:'sub_math',name:'رياضيات'},{id:'sub_isl',name:'إسلامية'},{id:'sub_en',name:'لغة إنجليزية'}];
-function ensureSubjects(){let ch=false;(DATA.students||[]).forEach(s=>{const arr=DATA.subjects[s.id]=DATA.subjects[s.id]||[];
-  DEFAULT_SUBJECTS.forEach(d=>{if(!arr.some(x=>x.id===d.id||(x.name||'').trim()===d.name)){arr.push({id:d.id,name:d.name});ch=true}});
-  // المواد اللي أضافتها وجدان يدوياً سابقاً (id عشوائي) = مواد ضعف مسجلة → تتعلّم تلقائياً مرة وحدة
-  arr.forEach(x=>{ if(x.track===undefined && !String(x.id).startsWith('sub_') && DEFAULT_SUBJECTS.some(d=>d.name===(x.name||'').trim())){ x.track=true; ch=true; } });
-  if(!DATA.entries[s.id])DATA.entries[s.id]=[];});return ch}
+const SUBJ_KEYS={sub_ar:/عرب|arab/,sub_sci:/علوم|علم|scien/,sub_math:/رياض|math/,sub_isl:/اسلام|دين|قران|islam|quran/,sub_en:/انجليز|english/};
+function subjNorm(s){return (s||'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/\s+/g,' ').trim().toLowerCase()}
+function subjKey(x){ if(!x)return null; if(SUBJ_KEYS[x.id])return x.id; const n=subjNorm(x.name); for(const k in SUBJ_KEYS){ if(SUBJ_KEYS[k].test(n)) return k; } return null; }
+function ensureSubjects(){let ch=false;(DATA.students||[]).forEach(s=>{
+  let arr=DATA.subjects[s.id]=DATA.subjects[s.id]||[]; if(!DATA.entries[s.id])DATA.entries[s.id]=[];
+  // 1) المواد اللي أضافتها وجدان يدوياً (id عشوائي) = مواد ضعف مسجلة → تتعلّم تلقائياً مرة وحدة
+  arr.forEach(x=>{ if(x.track===undefined && !String(x.id).startsWith('sub_') && subjKey(x)){ x.track=true; ch=true; } });
+  // 2) أضيفي المادة الجاهزة فقط إذا ما فيه مادة مطابقة (بأي اسم)
+  DEFAULT_SUBJECTS.forEach(d=>{ if(!arr.some(x=>subjKey(x)===d.id)){ arr.push({id:d.id,name:d.name}); ch=true; } });
+  // 3) احذفي المادة الجاهزة المكررة إذا فيه مادة يدوية مطابقة وهي فاضية
+  const ents=DATA.entries[s.id];
+  const keep=arr.filter(x=>{ if(!String(x.id).startsWith('sub_')) return true; const dup=arr.some(y=>y!==x&&!String(y.id).startsWith('sub_')&&subjKey(y)===x.id); if(dup&&!x.track&&!ents.some(e=>e.subjectId===x.id)){ ch=true; return false; } return true; });
+  if(keep.length!==arr.length) DATA.subjects[s.id]=keep;
+});return ch}
 function fixStudentNames(){let ch=false;(DATA.students||[]).forEach(s=>{if(NAME_FIXES[s.name]){s.name=NAME_FIXES[s.name];ch=true}});return ch}
 let DATA = { students: [], subjects: {}, entries: {} };
 // subjects: { studentId: [ {id,name} ] }
@@ -630,7 +639,8 @@ function processTeacher(){
     if(!s) return;
     DATA.entries[s.id]=DATA.entries[s.id]||[];
     if(!DATA.entries[s.id].some(e=>e.id===td.id)){
-      DATA.entries[s.id].push({id:td.id, subjectId:d.subjectId, category:d.category||'سلوك', level:d.level||null,
+      const realSub=(DATA.subjects[s.id]||[]).find(x=>x.id===d.subjectId)||(DATA.subjects[s.id]||[]).find(x=>subjKey(x)===d.subjectId);
+      DATA.entries[s.id].push({id:td.id, subjectId:realSub?realSub.id:d.subjectId, category:d.category||'سلوك', level:d.level||null,
         note:((d.note||'')+(d.by?(d.note?' ':'')+'(المعلمة: '+d.by+')':'')).trim(), date:d.date||new Date().toISOString().slice(0,10)});
       changed=true;
     }
@@ -650,7 +660,7 @@ function bootTeacherSync(){
 const CATS = ['واجبات','اختبارات','مشاركة','سلوك'];
 const CAT_LABEL = {'واجبات':'Homework','اختبارات':'Tests','مشاركة':'Participation','سلوك':'Behavior','تسميع':'Memorization','تلاوة':'Recitation'};
 const ISL_CATS = ['تسميع','تلاوة','مشاركة','سلوك'];
-function isIslamic(sub){return !!sub && (sub.id==='sub_isl' || /إسلامية|اسلامية|الإسلامية|قرآن|قران|دين/.test(sub.name||''));}
+function isIslamic(sub){return !!sub && subjKey(sub)==='sub_isl';}
 function catsFor(sub){return isIslamic(sub)?ISL_CATS:CATS;}
 const uid = () => Math.random().toString(36).slice(2,10);
 const LEVEL_VALUE = {weak:1, good:2, verygood:3, excellent:4};
@@ -1121,13 +1131,13 @@ function renderTrack(){
   let last=null,h='<table class="trk"><tr><th style="text-align:right">الطالبة</th>'+DEFAULT_SUBJECTS.map(d=>'<th>'+d.name+'</th>').join('')+'</tr>';
   list.forEach(s=>{
     const c=classOf(s);if(c!==last){last=c;h+='<tr class="cl"><td colspan="6">'+escapeHtml(c)+'</td></tr>'}
-    h+='<tr><td class="n">'+escapeHtml(s.name)+'</td>'+DEFAULT_SUBJECTS.map(d=>{const sub=(DATA.subjects[s.id]||[]).find(x=>x.id===d.id||(x.name||'').trim()===d.name);return '<td><input type="checkbox" '+(sub&&sub.track?'checked':'')+' onchange="toggleTrack(\''+s.id+'\',\''+d.id+'\',this.checked)"></td>'}).join('')+'</tr>';
+    h+='<tr><td class="n">'+escapeHtml(s.name)+'</td>'+DEFAULT_SUBJECTS.map(d=>{const sub=(DATA.subjects[s.id]||[]).find(x=>subjKey(x)===d.id);return '<td><input type="checkbox" '+(sub&&sub.track?'checked':'')+' onchange="toggleTrack(\''+s.id+'\',\''+d.id+'\',this.checked)"></td>'}).join('')+'</tr>';
   });
   document.getElementById('trackBody').innerHTML=h+'</table>';
 }
 async function toggleTrack(sid,subId,on){
   const d=DEFAULT_SUBJECTS.find(x=>x.id===subId);
-  const sub=(DATA.subjects[sid]||[]).find(x=>x.id===subId||(x.name||'').trim()===d.name);
+  const sub=(DATA.subjects[sid]||[]).find(x=>subjKey(x)===subId);
   if(!sub)return; sub.track=!!on;
   await saveData();
 }
