@@ -635,7 +635,8 @@ function processTeacher(){
   if(!fdb||!syncReady||!teacherDocs.length) return;
   let changed=false; const done=[];
   teacherDocs.forEach(td=>{
-    const d=td.data, s=DATA.students.find(x=>x.id===d.studentId);
+    const d=td.data; let s=DATA.students.find(x=>x.id===d.studentId)||DATA.students.find(x=>d.studentName&&(x.name||'').trim()===d.studentName.trim());
+    if(!s && d.studentName){ s={id:d.studentId,name:d.studentName.trim()}; if(d.studentCls) s.cls=d.studentCls; DATA.students.push(s); DATA.subjects[s.id]=[]; DATA.entries[s.id]=[]; ensureSubjects(); changed=true; }
     if(!s) return;
     DATA.entries[s.id]=DATA.entries[s.id]||[];
     if(!DATA.entries[s.id].some(e=>e.id===td.id)){
