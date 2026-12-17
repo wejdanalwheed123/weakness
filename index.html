@@ -537,6 +537,8 @@ Object.keys(DEFAULT_ROSTER).forEach(c=>{DEFAULT_ROSTER[c]=DEFAULT_ROSTER[c].filt
 const DEFAULT_SUBJECTS=[{id:'sub_ar',name:'لغة عربية'},{id:'sub_sci',name:'علوم'},{id:'sub_math',name:'رياضيات'},{id:'sub_isl',name:'إسلامية'},{id:'sub_en',name:'لغة إنجليزية'}];
 function ensureSubjects(){let ch=false;(DATA.students||[]).forEach(s=>{const arr=DATA.subjects[s.id]=DATA.subjects[s.id]||[];
   DEFAULT_SUBJECTS.forEach(d=>{if(!arr.some(x=>x.id===d.id||(x.name||'').trim()===d.name)){arr.push({id:d.id,name:d.name});ch=true}});
+  // المواد اللي أضافتها وجدان يدوياً سابقاً (id عشوائي) = مواد ضعف مسجلة → تتعلّم تلقائياً مرة وحدة
+  arr.forEach(x=>{ if(x.track===undefined && !String(x.id).startsWith('sub_') && DEFAULT_SUBJECTS.some(d=>d.name===(x.name||'').trim())){ x.track=true; ch=true; } });
   if(!DATA.entries[s.id])DATA.entries[s.id]=[];});return ch}
 function fixStudentNames(){let ch=false;(DATA.students||[]).forEach(s=>{if(NAME_FIXES[s.name]){s.name=NAME_FIXES[s.name];ch=true}});return ch}
 let DATA = { students: [], subjects: {}, entries: {} };
@@ -1126,7 +1128,7 @@ function renderTrack(){
 async function toggleTrack(sid,subId,on){
   const d=DEFAULT_SUBJECTS.find(x=>x.id===subId);
   const sub=(DATA.subjects[sid]||[]).find(x=>x.id===subId||(x.name||'').trim()===d.name);
-  if(!sub)return; if(on)sub.track=true; else delete sub.track;
+  if(!sub)return; sub.track=!!on;
   await saveData();
 }
 /* ====== التقارير: طباعة / PDF / نسخ ====== */
