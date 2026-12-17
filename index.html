@@ -17,6 +17,7 @@
   .sb-tools .btn{flex:1;font-size:12px;padding:8px 6px}
   #prModal textarea{width:100%;min-height:200px;font-family:inherit;font-size:13px;border:1px solid var(--line);border-radius:10px;padding:10px}
   #printArea{display:none}
+  .trk{width:100%;border-collapse:collapse;font-size:13px}.trk th{background:#1F4E42;color:#fff;padding:6px 4px;font-size:12px;position:sticky;top:0}.trk td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:center}.trk td.n{text-align:right;font-weight:600}.trk tr.cl td{background:var(--paper-2);font-weight:700;color:var(--ink-soft);text-align:right;font-size:12px}.trk input{width:22px;height:22px;accent-color:#2F6F5E}
   .sheet{width:794px;height:1123px;background:#fff;color:#111;padding:34px 40px;position:relative;font-family:'Tajawal',sans-serif;overflow:hidden;direction:rtl}
   .sheet .hd{display:flex;align-items:center;gap:12px;border-bottom:3px solid #1F4E42;padding-bottom:8px}
   .sheet .hd img{width:50px;height:50px;object-fit:contain}
@@ -356,6 +357,12 @@
 <body>
 <div id="syncBadge" class="off">…</div>
 <div id="printArea"></div><div id="measure"></div>
+<div class="modal-backdrop" id="trackModal"><div class="modal" style="max-width:760px;max-height:88vh;overflow:auto">
+  <button class="close-x" onclick="closeModal('trackModal')">✕</button>
+  <h3>مواد الضعف لكل طالبة</h3>
+  <p style="font-size:13px;color:var(--ink-soft);margin:0 0 10px">علّمي المادة اللي الطالبة ضعيفة فيها ✓ — كل معلمة تشوف بصفحتها بس الطالبات المعلَّمات بمادتها.</p>
+  <div id="trackBody"></div>
+</div></div>
 <div class="modal-backdrop" id="prModal"><div class="modal">
   <button class="close-x" onclick="closeModal('prModal')">✕</button>
   <h3 id="prTitle">طباعة الحصر</h3>
@@ -403,6 +410,7 @@
       </div>
     </div>
     <div class="sb-tools"><button class="btn btn-ghost" onclick="openPrint(false)">🖨️ طباعة / PDF</button><button class="btn btn-ghost" onclick="openPrint(true)">📋 نسخ للإرشاد</button></div>
+    <div class="sb-tools" style="padding-top:0"><button class="btn btn-primary" onclick="openTrack()">✅ تحديد مواد الضعف لكل طالبة</button></div>
     <div class="search-box">
       <input type="text" id="searchInput" placeholder="ابحثي عن طالبة... / Search for a student...">
     </div>
@@ -475,16 +483,11 @@
     <h3>تسجيل ملاحظة / تقييم<br>Record Note / Rating</h3>
     <div class="field">
       <label>المادة / Subject</label>
-      <select id="entrySubject"></select>
+      <select id="entrySubject" onchange="fillEntryCats()"></select>
     </div>
     <div class="field">
       <label>المحور / Category</label>
-      <select id="entryCategory">
-        <option value="واجبات">واجبات / Homework</option>
-        <option value="اختبارات">اختبارات / Tests</option>
-        <option value="مشاركة">مشاركة / Participation</option>
-        <option value="سلوك">سلوك / Behavior</option>
-      </select>
+      <select id="entryCategory"></select>
     </div>
     <div class="field-row">
       <div class="field">
@@ -565,7 +568,7 @@ let fdb=null, syncReady=false, lastSynced={};
 let syncedIds=new Set(); try{ syncedIds=new Set(JSON.parse(localStorage.getItem(SYNCED_KEY)||'[]')); }catch(e){}
 function markSynced(id){ syncedIds.add(id); try{ localStorage.setItem(SYNCED_KEY, JSON.stringify(Array.from(syncedIds))); }catch(e){} }
 function setBadge(on,msg){ const el=document.getElementById('syncBadge'); if(!el) return; el.className=on?'on':'off'; el.textContent=msg||(on?'متزامن ✓':'غير متصل — يُحفظ على الجهاز'); }
-function stuDoc(s){ return {name:s.name||'', cls:s.cls||'', subjects:DATA.subjects[s.id]||[], entries:DATA.entries[s.id]||[]}; }
+function stuDoc(s){ return {name:s.name||'', cls:s.cls||NAME2CLS[s.name]||'', subjects:DATA.subjects[s.id]||[], entries:DATA.entries[s.id]||[]}; }
 function pushChanges(){
   if(!fdb||!syncReady) return;
   const col=fdb.collection(SYNC_COL), ids=new Set();
@@ -586,6 +589,7 @@ async function bootSync(){
     try{ fdb.settings({experimentalAutoDetectLongPolling:true, merge:true}); }catch(e){}
     try{ await fdb.enablePersistence({synchronizeTabs:true}); }catch(e){}
   }catch(e){ fdb=null; setBadge(false); return; }
+  bootTeacherSync();
   fdb.collection(SYNC_COL).onSnapshot({includeMetadataChanges:true}, snap=>{
     let changed=false;
     snap.docChanges().forEach(ch=>{
@@ -601,7 +605,7 @@ async function bootSync(){
       if(local && !syncedIds.has(id)) return;          // first meeting: this device's data wins, it gets uploaded below
       if(local){ local.name=d.name; if(d.cls) local.cls=d.cls; } else DATA.students.push(d.cls?{id,name:d.name,cls:d.cls}:{id,name:d.name});
       DATA.subjects[id]=d.subjects||[]; DATA.entries[id]=d.entries||[];
-      lastSynced[id]=JSON.stringify(stuDoc({id,name:d.name,cls:d.cls||''})); markSynced(id); changed=true;
+      lastSynced[id]=JSON.stringify({name:d.name||'',cls:d.cls||'',subjects:d.subjects||[],entries:d.entries||[]}); markSynced(id); changed=true;
     });
     const live=!snap.metadata.fromCache; setBadge(live);
     if(live && !syncReady){ syncReady=true; changed=true; }
@@ -609,12 +613,43 @@ async function bootSync(){
     if(ensureSubjects()) changed=true;
     if(changed){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(DATA)); }catch(e){} try{ renderAll(); }catch(e){} }
     if(syncReady) pushChanges();
+    processTeacher();
   }, err=>{ setBadge(false, err&&err.code==='permission-denied'?'الحفظ المشترك مرفوض':'غير متصل ('+((err&&err.code)||'؟')+') — يُحفظ على الجهاز'); });
 }
 window.addEventListener('online',()=>{ if(fdb) setBadge(true,'جاري المزامنة…'); });
 
+/* ---- ملاحظات المعلمات (من رابط المعلمات) تنضاف تلقائياً للسجل ---- */
+let teacherDocs=[];
+function processTeacher(){
+  if(!fdb||!syncReady||!teacherDocs.length) return;
+  let changed=false; const done=[];
+  teacherDocs.forEach(td=>{
+    const d=td.data, s=DATA.students.find(x=>x.id===d.studentId);
+    if(!s) return;
+    DATA.entries[s.id]=DATA.entries[s.id]||[];
+    if(!DATA.entries[s.id].some(e=>e.id===td.id)){
+      DATA.entries[s.id].push({id:td.id, subjectId:d.subjectId, category:d.category||'سلوك', level:d.level||null,
+        note:((d.note||'')+(d.by?(d.note?' ':'')+'(المعلمة: '+d.by+')':'')).trim(), date:d.date||new Date().toISOString().slice(0,10)});
+      changed=true;
+    }
+    done.push(td.ref);
+  });
+  teacherDocs=teacherDocs.filter(td=>!done.includes(td.ref));
+  if(changed){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(DATA)); }catch(e){} try{ renderAll(); }catch(e){} pushChanges(); }
+  done.forEach(r=>{ try{ r.delete(); }catch(e){} });
+}
+function bootTeacherSync(){
+  fdb.collection('tracker_teacher_entries').onSnapshot(snap=>{
+    teacherDocs=snap.docs.filter(x=>!x.metadata.hasPendingWrites).map(x=>({id:x.id,data:x.data(),ref:x.ref}));
+    processTeacher();
+  },()=>{});
+}
+
 const CATS = ['واجبات','اختبارات','مشاركة','سلوك'];
-const CAT_LABEL = {'واجبات':'Homework','اختبارات':'Tests','مشاركة':'Participation','سلوك':'Behavior'};
+const CAT_LABEL = {'واجبات':'Homework','اختبارات':'Tests','مشاركة':'Participation','سلوك':'Behavior','تسميع':'Memorization','تلاوة':'Recitation'};
+const ISL_CATS = ['تسميع','تلاوة','مشاركة','سلوك'];
+function isIslamic(sub){return !!sub && (sub.id==='sub_isl' || /إسلامية|اسلامية|الإسلامية|قرآن|قران|دين/.test(sub.name||''));}
+function catsFor(sub){return isIslamic(sub)?ISL_CATS:CATS;}
 const uid = () => Math.random().toString(36).slice(2,10);
 const LEVEL_VALUE = {weak:1, good:2, verygood:3, excellent:4};
 
@@ -740,7 +775,7 @@ function renderMain(){
     subjectsHtml = subjects.map(sub=>{
       const avg = subjectAverage(student.id, sub.id);
       const lvl = levelFromScore(avg);
-      const catsHtml = CATS.map(cat=>{
+      const catsHtml = catsFor(sub).map(cat=>{
         const es = (DATA.entries[student.id]||[])
           .filter(e=>e.subjectId===sub.id && e.category===cat)
           .sort((a,b)=> new Date(b.date)-new Date(a.date));
@@ -1040,10 +1075,16 @@ function openAddEntry(){
     return;
   }
   sel.innerHTML = subjects.map(s=>`<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('');
+  fillEntryCats();
   document.getElementById('entryLevel').value = '';
   document.getElementById('entryNote').value = '';
   document.getElementById('entryDate').value = new Date().toISOString().slice(0,10);
   openModal('modalEntry');
+}
+function fillEntryCats(){
+  const sid=document.getElementById('entrySubject').value;
+  const sub=(DATA.subjects[selectedStudentId]||[]).find(x=>x.id===sid);
+  document.getElementById('entryCategory').innerHTML=catsFor(sub).map(c=>`<option value="${c}">${c} / ${CAT_LABEL[c]}</option>`).join('');
 }
 async function saveEntry(){
   const subjectId = document.getElementById('entrySubject').value;
@@ -1070,12 +1111,30 @@ async function deleteEntry(studentId, entryId){
 }
 
 /* ---------------- Print ---------------- */
+/* ====== تحديد مواد الضعف ====== */
+function openTrack(){renderTrack();openModal('trackModal')}
+function renderTrack(){
+  const list=sortedStudents(DATA.students);
+  if(!list.length){document.getElementById('trackBody').innerHTML='<div class="empty-state">أضيفي طالبات أول.</div>';return}
+  let last=null,h='<table class="trk"><tr><th style="text-align:right">الطالبة</th>'+DEFAULT_SUBJECTS.map(d=>'<th>'+d.name+'</th>').join('')+'</tr>';
+  list.forEach(s=>{
+    const c=classOf(s);if(c!==last){last=c;h+='<tr class="cl"><td colspan="6">'+escapeHtml(c)+'</td></tr>'}
+    h+='<tr><td class="n">'+escapeHtml(s.name)+'</td>'+DEFAULT_SUBJECTS.map(d=>{const sub=(DATA.subjects[s.id]||[]).find(x=>x.id===d.id||(x.name||'').trim()===d.name);return '<td><input type="checkbox" '+(sub&&sub.track?'checked':'')+' onchange="toggleTrack(\''+s.id+'\',\''+d.id+'\',this.checked)"></td>'}).join('')+'</tr>';
+  });
+  document.getElementById('trackBody').innerHTML=h+'</table>';
+}
+async function toggleTrack(sid,subId,on){
+  const d=DEFAULT_SUBJECTS.find(x=>x.id===subId);
+  const sub=(DATA.subjects[sid]||[]).find(x=>x.id===subId||(x.name||'').trim()===d.name);
+  if(!sub)return; if(on)sub.track=true; else delete sub.track;
+  await saveData();
+}
 /* ====== التقارير: طباعة / PDF / نسخ ====== */
 const LV_AR={weak:'ضعيف',good:'جيد',verygood:'جيد جدًا',excellent:'ممتاز',neutral:'بلا تقييم'};
 function lvTag(l){return `<span class="lv ${l}">${LV_AR[l]||''}</span>`}
 function gDate(iso,opt){if(!iso)return'';try{return new Date(iso+(iso.length<=10?'T12:00:00':'')).toLocaleDateString('ar-SA-u-ca-gregory',opt||{day:'numeric',month:'short',year:'numeric'})}catch(e){return iso}}
 function todayLong(){const d=new Date();return d.toLocaleDateString('ar-SA-u-ca-gregory',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+'م — '+d.toLocaleDateString('ar-SA-u-ca-islamic-umalqura',{day:'numeric',month:'long',year:'numeric'})}
-function weakSubjects(s){return (DATA.subjects[s.id]||[]).filter(x=>levelFromScore(subjectAverage(s.id,x.id))==='weak')}
+function weakSubjects(s){return (DATA.subjects[s.id]||[]).filter(x=>x.track||levelFromScore(subjectAverage(s.id,x.id))==='weak')}
 function entryLine(s,e){const sub=(DATA.subjects[s.id]||[]).find(x=>x.id===e.subjectId);return {sub:sub?sub.name:'',cat:e.category||'',lv:e.level||'',note:e.note||'',date:e.date||''}}
 function weakDetails(s){ // نص مختصر لكل مادة ضعف
   return weakSubjects(s).map(sub=>{
@@ -1190,9 +1249,9 @@ function itemsDetail(list){
       <div class="box"><b>مواد الضعف:</b> ${ws.length?ws.map(w=>escapeHtml(w.name)).join('، '):'لا توجد مواد ضعف'}</div></div>`});
     const rowsSub=subs.map(sub=>{
       const lvl=levelFromScore(subjectAverage(s.id,sub.id));
-      const cells=CATS.map(cat=>{const e=all.filter(x=>x.subjectId===sub.id&&x.category===cat)[0];return `<td class="c">${e&&e.level?lvTag(e.level):(e?'ملاحظة':'—')}</td>`}).join('');
-      return `<tr><td><b>${escapeHtml(sub.name)}</b></td><td class="c">${lvTag(lvl)}</td>${cells}</tr>`}).join('');
-    items.push({type:'table',title:'المواد ومستوى الطالبة',cols:'<col><col style="width:90px"><col style="width:90px"><col style="width:90px"><col style="width:90px"><col style="width:90px">',thead:'<tr><th>المادة</th><th>المستوى العام</th>'+CATS.map(c=>'<th>'+c+'</th>').join('')+'</tr>',rows:rowsSub.length?rowsSub.split('</tr>').filter(Boolean).map(x=>x+'</tr>'):['<tr><td colspan="6" class="c">لا توجد مواد</td></tr>']});
+      const asp=catsFor(sub).map(cat=>{const e=all.filter(x=>x.subjectId===sub.id&&x.category===cat)[0];return cat+': '+(e&&e.level?lvTag(e.level):(e?'ملاحظة':'—'))}).join(' &nbsp;·&nbsp; ');
+      return `<tr><td><b>${escapeHtml(sub.name)}</b></td><td class="c">${lvTag(lvl)}</td><td>${asp}</td></tr>`});
+    items.push({type:'table',title:'المواد ومستوى الطالبة',cols:'<col style="width:110px"><col style="width:90px"><col>',thead:'<tr><th>المادة</th><th>المستوى العام</th><th>الجوانب (آخر تقييم)</th></tr>',rows:rowsSub.length?rowsSub:['<tr><td colspan="3" class="c">لا توجد مواد</td></tr>']});
     const rowsLog=all.map(e=>{const l=entryLine(s,e);return `<tr><td class="c">${gDate(l.date,{day:'numeric',month:'short',year:'numeric'})}</td><td>${escapeHtml(l.sub)}</td><td class="c">${escapeHtml(l.cat)}</td><td class="c">${l.lv?lvTag(l.lv):'—'}</td><td>${escapeHtml(l.note)||'—'}</td></tr>`});
     items.push({type:'table',title:'سجل المتابعة والإجراءات',cols:'<col style="width:78px"><col style="width:90px"><col style="width:70px"><col style="width:70px"><col>',thead:'<tr><th>التاريخ</th><th>المادة</th><th>الجانب</th><th>المستوى</th><th>الملاحظة / الإجراء</th></tr>',rows:rowsLog.length?rowsLog:['<tr><td colspan="5" class="c">لا يوجد سجل بعد</td></tr>']});
   });
