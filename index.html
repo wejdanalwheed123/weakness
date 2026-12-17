@@ -9,7 +9,42 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.4/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/10.12.2/firebase-app-compat.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/10.12.2/firebase-firestore-compat.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <style>
+  .class-head{padding:7px 14px;background:var(--paper-2);font-size:12px;font-weight:700;color:var(--ink-soft);position:sticky;top:0;list-style:none;border-top:1px solid var(--line)}
+  .sb-tools{display:flex;gap:6px;padding:0 14px 10px}
+  .sb-tools .btn{flex:1;font-size:12px;padding:8px 6px}
+  #prModal textarea{width:100%;min-height:200px;font-family:inherit;font-size:13px;border:1px solid var(--line);border-radius:10px;padding:10px}
+  #printArea{display:none}
+  .sheet{width:794px;height:1123px;background:#fff;color:#111;padding:34px 40px;position:relative;font-family:'Tajawal',sans-serif;overflow:hidden;direction:rtl}
+  .sheet .hd{display:flex;align-items:center;gap:12px;border-bottom:3px solid #1F4E42;padding-bottom:8px}
+  .sheet .hd img{width:50px;height:50px;object-fit:contain}
+  .sheet .hd .t1{font-size:17px;font-weight:900;color:#1F4E42}.sheet .hd .t2{font-size:12px;color:#555}
+  .sheet h2.rt{margin:10px 0 3px;font-size:18px;color:#1F4E42;text-align:center}
+  .sheet .info{display:flex;justify-content:center;gap:18px;font-size:12px;color:#333;margin-bottom:8px;flex-wrap:wrap}
+  .sheet .box{border:1px solid #B9C4BC;background:#F4F7F3;border-radius:8px;padding:7px 11px;font-size:12px;line-height:1.8;margin:6px 0}
+  .sheet h4{margin:10px 0 4px;font-size:13.5px;color:#1F4E42}
+  .sheet table{width:100%;border-collapse:collapse;table-layout:fixed;margin-bottom:6px}
+  .sheet th{background:#1F4E42;color:#fff;font-size:11.5px;padding:5px;border:1px solid #1F4E42}
+  .sheet td{border:1px solid #B9C4BC;padding:4px 6px;font-size:11.5px;vertical-align:top;line-height:1.6;word-wrap:break-word}
+  .sheet tr:nth-child(even) td{background:#F7F9F6}
+  .sheet td.c{text-align:center}
+  .lv{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:700;color:#fff}
+  .lv.weak{background:#B3462C}.lv.good{background:#C98A3B}.lv.verygood{background:#4C6E9C}.lv.excellent{background:#3D8361}.lv.neutral{background:#8A938D}
+  .sheet .ft{position:absolute;bottom:24px;left:40px;right:40px;display:flex;justify-content:space-between;font-size:11.5px;font-weight:700;border-top:1px solid #B9C4BC;padding-top:6px}
+  .sheet .pg{position:absolute;bottom:6px;left:0;right:0;text-align:center;font-size:10px;color:#888}
+  #measure{position:absolute;left:-12000px;top:0;visibility:hidden}
+  body.pdf-mode #printArea{display:block;position:absolute;left:0;top:0;width:794px;z-index:9999;background:#fff}
+  body.pdf-mode>*:not(#printArea):not(script){visibility:hidden}
+  @media print{
+    @page{size:A4;margin:0}
+    body>*:not(#printArea):not(script){display:none!important}
+    #printArea{display:block!important}
+    html,body{height:auto!important;min-height:0!important;margin:0;padding:0;background:#fff}
+    .sheet{height:1118px;page-break-after:always;break-after:page;page-break-inside:avoid}
+    .sheet:last-child{page-break-after:auto;break-after:auto}
+  }
   #syncBadge{position:fixed;top:6px;left:8px;z-index:900;font-size:11px;font-weight:700;padding:4px 10px;border-radius:99px;font-family:inherit}
   #syncBadge.on{background:#DDEFE6;color:#1F4E42}#syncBadge.off{background:#F9E3DF;color:#B4443A}
   :root{
@@ -320,6 +355,25 @@
 </head>
 <body>
 <div id="syncBadge" class="off">…</div>
+<div id="printArea"></div><div id="measure"></div>
+<div class="modal-backdrop" id="prModal"><div class="modal">
+  <button class="close-x" onclick="closeModal('prModal')">✕</button>
+  <h3 id="prTitle">طباعة الحصر</h3>
+  <div class="field"><label>من تشمل؟</label><select id="prScope" onchange="prScopeChange()"></select></div>
+  <div class="field" id="prClsRow" style="display:none"><label>الصف</label><select id="prCls" onchange="if(pr.copyMode)showCopy()"></select></div>
+  <div class="field" id="prFmtRow"><label>شكل التقرير</label><select id="prFmt">
+    <option value="table">جدول واحد يجمع الطالبات</option>
+    <option value="detail">تفصيل لكل طالبة (صفحة أو أكثر لكل طالبة)</option></select></div>
+  <div class="modal-actions" style="flex-wrap:wrap;gap:8px" id="prBtns">
+    <button class="btn btn-primary" onclick="doPrint()">🖨️ طباعة</button>
+    <button class="btn btn-ghost" onclick="exportPdf()">⬇ PDF</button>
+    <button class="btn btn-ghost" onclick="showCopy()">📋 نسخ النص</button>
+  </div>
+  <div id="prCopyBox" style="display:none;margin-top:12px">
+    <textarea id="prText" readonly></textarea>
+    <div class="modal-actions" style="gap:8px;flex-wrap:wrap"><button class="btn btn-primary" onclick="copyText()">📋 نسخ</button><button class="btn btn-ghost" onclick="shareText()">📤 مشاركة (واتساب / جروب)</button></div>
+  </div>
+</div></div>
 
 <header class="top">
   <div class="top-inner">
@@ -348,6 +402,7 @@
         <button class="chip" data-filter="excellent">ممتاز / Excellent</button>
       </div>
     </div>
+    <div class="sb-tools"><button class="btn btn-ghost" onclick="openPrint(false)">🖨️ طباعة / PDF</button><button class="btn btn-ghost" onclick="openPrint(true)">📋 نسخ للإرشاد</button></div>
     <div class="search-box">
       <input type="text" id="searchInput" placeholder="ابحثي عن طالبة... / Search for a student...">
     </div>
@@ -510,7 +565,7 @@ let fdb=null, syncReady=false, lastSynced={};
 let syncedIds=new Set(); try{ syncedIds=new Set(JSON.parse(localStorage.getItem(SYNCED_KEY)||'[]')); }catch(e){}
 function markSynced(id){ syncedIds.add(id); try{ localStorage.setItem(SYNCED_KEY, JSON.stringify(Array.from(syncedIds))); }catch(e){} }
 function setBadge(on,msg){ const el=document.getElementById('syncBadge'); if(!el) return; el.className=on?'on':'off'; el.textContent=msg||(on?'متزامن ✓':'غير متصل — يُحفظ على الجهاز'); }
-function stuDoc(s){ return {name:s.name||'', subjects:DATA.subjects[s.id]||[], entries:DATA.entries[s.id]||[]}; }
+function stuDoc(s){ return {name:s.name||'', cls:s.cls||'', subjects:DATA.subjects[s.id]||[], entries:DATA.entries[s.id]||[]}; }
 function pushChanges(){
   if(!fdb||!syncReady) return;
   const col=fdb.collection(SYNC_COL), ids=new Set();
@@ -544,9 +599,9 @@ async function bootSync(){
       if(ch.doc.metadata.hasPendingWrites) return;
       const d=ch.doc.data()||{}, local=DATA.students.find(s=>s.id===id);
       if(local && !syncedIds.has(id)) return;          // first meeting: this device's data wins, it gets uploaded below
-      if(local) local.name=d.name; else DATA.students.push({id,name:d.name});
+      if(local){ local.name=d.name; if(d.cls) local.cls=d.cls; } else DATA.students.push(d.cls?{id,name:d.name,cls:d.cls}:{id,name:d.name});
       DATA.subjects[id]=d.subjects||[]; DATA.entries[id]=d.entries||[];
-      lastSynced[id]=JSON.stringify(stuDoc({id,name:d.name})); markSynced(id); changed=true;
+      lastSynced[id]=JSON.stringify(stuDoc({id,name:d.name,cls:d.cls||''})); markSynced(id); changed=true;
     });
     const live=!snap.metadata.fromCache; setBadge(live);
     if(live && !syncReady){ syncReady=true; changed=true; }
@@ -616,11 +671,16 @@ function renderTopStats(){
   `;
 }
 
+const CLASS_ORDER=Object.keys(DEFAULT_ROSTER);
+const NAME2CLS={};CLASS_ORDER.forEach(c=>DEFAULT_ROSTER[c].forEach(n=>{NAME2CLS[n]=c}));
+function classOf(s){return s.cls||NAME2CLS[s.name]||'غير محدد'}
+function classIdx(c){const i=CLASS_ORDER.indexOf(c);return i<0?99:i}
+function sortedStudents(list){return list.slice().sort((a,b)=>classIdx(classOf(a))-classIdx(classOf(b))||a.name.localeCompare(b.name,'ar'))}
 function renderStudentList(){
   const list = document.getElementById('studentList');
   const q = document.getElementById('searchInput').value.trim();
-  let students = [...DATA.students];
-  if(q) students = students.filter(s=>s.name.includes(q));
+  let students = sortedStudents(DATA.students);
+  if(q) students = students.filter(s=>s.name.includes(q)||classOf(s).includes(q));
   if(currentFilter!=='all'){
     students = students.filter(s=>studentOverallLevel(s.id)===currentFilter);
   }
@@ -628,14 +688,17 @@ function renderStudentList(){
     list.innerHTML = `<div class="empty-state">لا يوجد طالبات مطابقات. / No matching students.</div>`;
     return;
   }
+  let lastCls=null;
   list.innerHTML = students.map(s=>{
     const level = studentOverallLevel(s.id);
     const subCount = (DATA.subjects[s.id]||[]).length;
-    return `
+    const cl=classOf(s); let head='';
+    if(cl!==lastCls){lastCls=cl;head=`<li class="class-head">${escapeHtml(cl)} <span style="font-weight:500">(${students.filter(x=>classOf(x)===cl).length})</span></li>`}
+    return head+`
       <li class="student-item ${s.id===selectedStudentId?'selected':''}" onclick="selectStudent('${s.id}')">
         <div>
           <div class="name">${escapeHtml(s.name)}</div>
-          <div class="meta">${subCount} ${subCount===1?'مادة':'مواد'} / ${subCount===1?'Subject':'Subjects'}</div>
+          <div class="meta">${escapeHtml(cl)} · ${subCount} ${subCount===1?'مادة':'مواد'}</div>
         </div>
         <span class="status-dot" style="background:${levelColor(level)}"></span>
       </li>`;
@@ -727,6 +790,7 @@ function renderMain(){
       <div class="panel-head">
         <div>
           <h2>${escapeHtml(student.name)}</h2>
+          <div class="meta" style="font-size:13px;color:var(--ink-soft)">${escapeHtml(classOf(student))}</div>
           <div class="overall">
             <span class="badge ${overall}">الوضع العام / Overall: ${levelLabel(overall)}</span>
           </div>
@@ -937,7 +1001,8 @@ async function addStudent(){
   }
   if(!name) return;
   const id = uid();
-  DATA.students.push({id, name});
+  const stu={id, name}; if(clsSel && clsSel!=='__other__') stu.cls=clsSel;
+  DATA.students.push(stu);
   DATA.subjects[id] = DEFAULT_SUBJECTS.map(d=>({id:d.id,name:d.name}));
   DATA.entries[id] = [];
   await saveData();
@@ -1005,9 +1070,171 @@ async function deleteEntry(studentId, entryId){
 }
 
 /* ---------------- Print ---------------- */
-function printReport(){
-  window.print();
+/* ====== التقارير: طباعة / PDF / نسخ ====== */
+const LV_AR={weak:'ضعيف',good:'جيد',verygood:'جيد جدًا',excellent:'ممتاز',neutral:'بلا تقييم'};
+function lvTag(l){return `<span class="lv ${l}">${LV_AR[l]||''}</span>`}
+function gDate(iso,opt){if(!iso)return'';try{return new Date(iso+(iso.length<=10?'T12:00:00':'')).toLocaleDateString('ar-SA-u-ca-gregory',opt||{day:'numeric',month:'short',year:'numeric'})}catch(e){return iso}}
+function todayLong(){const d=new Date();return d.toLocaleDateString('ar-SA-u-ca-gregory',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+'م — '+d.toLocaleDateString('ar-SA-u-ca-islamic-umalqura',{day:'numeric',month:'long',year:'numeric'})}
+function weakSubjects(s){return (DATA.subjects[s.id]||[]).filter(x=>levelFromScore(subjectAverage(s.id,x.id))==='weak')}
+function entryLine(s,e){const sub=(DATA.subjects[s.id]||[]).find(x=>x.id===e.subjectId);return {sub:sub?sub.name:'',cat:e.category||'',lv:e.level||'',note:e.note||'',date:e.date||''}}
+function weakDetails(s){ // نص مختصر لكل مادة ضعف
+  return weakSubjects(s).map(sub=>{
+    const es=(DATA.entries[s.id]||[]).filter(e=>e.subjectId===sub.id).sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,3);
+    return {name:sub.name,lines:es.map(e=>({cat:e.category,lv:e.level,note:e.note,date:e.date}))};
+  });
 }
+let pr={copyMode:false};
+function openPrint(copyMode){
+  pr.copyMode=!!copyMode;
+  const sc=document.getElementById('prScope'),cl=document.getElementById('prCls');
+  let opts='';if(selectedStudentId)opts+='<option value="one">هذه الطالبة فقط</option>';
+  opts+='<option value="weak">الطالبات اللي عندهن مواد ضعف</option><option value="all">كل الطالبات</option><option value="cls">صف معيّن</option>';
+  sc.innerHTML=opts;sc.value=(selectedStudentId&&!copyMode)?'one':'weak';
+  cl.innerHTML=CLASS_ORDER.map(c=>`<option>${escapeHtml(c)}</option>`).join('');
+  document.getElementById('prTitle').textContent=copyMode?'نسخ البيانات (للصقها بملف الإرشاد أو الجروب)':'طباعة الحصر';
+  document.getElementById('prBtns').style.display=copyMode?'none':'flex';
+  document.getElementById('prFmtRow').style.display=copyMode?'none':'block';
+  document.getElementById('prCopyBox').style.display='none';
+  prScopeChange();openModal('prModal');
+  if(copyMode)showCopy();
+}
+function prScopeChange(){
+  const v=document.getElementById('prScope').value;
+  document.getElementById('prClsRow').style.display=v==='cls'?'block':'none';
+  if(v==='one'){document.getElementById('prFmt').value='detail'}
+  if(pr.copyMode)showCopy();
+}
+function scopeStudents(){
+  const v=document.getElementById('prScope').value;let list=sortedStudents(DATA.students);
+  if(v==='one')list=list.filter(s=>s.id===selectedStudentId);
+  else if(v==='weak')list=list.filter(s=>weakSubjects(s).length>0);
+  else if(v==='cls'){const c=document.getElementById('prCls').value;list=list.filter(s=>classOf(s)===c)}
+  return list;
+}
+/* ---- نص للنسخ ---- */
+function buildText(){
+  const list=scopeStudents();if(!list.length)return 'لا توجد طالبات ضمن هذا الاختيار.';
+  let out='حصر الطالبات المتأخرات دراسياً — '+todayLong()+'\n';let cur=null,n=0;
+  list.forEach(s=>{
+    const c=classOf(s);if(c!==cur){cur=c;n=0;out+='\n■ '+c+'\n'}
+    n++;const ws=weakDetails(s);
+    out+=n+') '+s.name+(ws.length?' — مواد الضعف: '+ws.map(w=>w.name).join('، '):' — لا توجد مواد ضعف')+'\n';
+    ws.forEach(w=>{w.lines.forEach(l=>{out+='   • '+w.name+(l.cat?' ('+l.cat+')':'')+(l.lv?': '+LV_AR[l.lv]:'')+(l.date?' — '+gDate(l.date):'')+(l.note?' — '+l.note:'')+'\n'})});
+  });
+  return out;
+}
+function showCopy(){document.getElementById('prText').value=buildText();document.getElementById('prCopyBox').style.display='block'}
+async function copyText(){
+  const ta=document.getElementById('prText');ta.value=buildText();
+  try{await navigator.clipboard.writeText(ta.value);alert('تم النسخ ✓ الصقيه بملف الإرشاد أو الجروب.');return}catch(e){}
+  try{ta.removeAttribute('readonly');ta.focus();ta.select();ta.setSelectionRange(0,999999);const ok=document.execCommand('copy');ta.setAttribute('readonly','');if(ok){alert('تم النسخ ✓');return}}catch(e){}
+  alert('اضغطي مطولاً على النص ثم «تحديد الكل» ثم «نسخ».');
+}
+async function shareText(){const t=buildText();if(navigator.share){try{await navigator.share({text:t})}catch(e){}}else copyText()}
+
+/* ---- بناء الصفحات (ترقيم تلقائي حسب الطول) ---- */
+function sheetShell(){
+  const logo=(document.querySelector('header .logo')||{}).src||'';
+  const s=document.createElement('div');s.className='sheet';
+  s.innerHTML=`<div class="hd"><img src="${logo}"><div><div class="t1">المدارس السعودية - الدبلوما الأمريكي</div><div class="t2">حصر الطالبات المتأخرات دراسياً — الموجهة الطلابية</div></div></div><div class="bd"></div><div class="ft"><span>الموجهة الطلابية: وجدان الوهيد</span><span>مديرة المدرسة: سميحة الطويرقي</span></div><div class="pg"></div>`;
+  return s;
+}
+function buildPages(items){
+  const M=document.getElementById('measure');M.innerHTML='';const sheets=[];
+  const LIMIT=1123-34-92; // أسفل المحتوى
+  function newSheet(){const s=sheetShell();M.appendChild(s);sheets.push(s);return s}
+  function over(s){const bd=s.querySelector('.bd');return bd.getBoundingClientRect().bottom-s.getBoundingClientRect().top>LIMIT+0}
+  let sh=null;
+  items.forEach(it=>{
+    if(it.newPage||!sh)sh=newSheet();
+    if(it.type==='html'){
+      const d=document.createElement('div');d.innerHTML=it.html;const el=d.firstElementChild||d;sh.querySelector('.bd').appendChild(el);
+      if(over(sh)&&sh.querySelector('.bd').children.length>1){el.remove();sh=newSheet();sh.querySelector('.bd').appendChild(el)}
+    }else if(it.type==='table'){
+      let first=true,tbl=null,tb=null;
+      const mk=()=>{
+        const wrap=document.createElement('div');
+        wrap.innerHTML=(it.title?`<h4>${it.title}${first?'':' (تابع)'}</h4>`:'')+`<table><colgroup>${it.cols}</colgroup><thead>${it.thead}</thead><tbody></tbody></table>`;
+        sh.querySelector('.bd').appendChild(wrap);tb=wrap.querySelector('tbody');first=false;return wrap;
+      };
+      let wrap=mk();
+      it.rows.forEach(r=>{
+        const tr=document.createElement('tbody');tr.innerHTML=r;const row=tr.firstElementChild;tb.appendChild(row);
+        if(over(sh)){
+          if(tb.children.length===1){ /* صف أطول من الصفحة: اتركيه */ }
+          else{row.remove();if(!tb.children.length)wrap.remove();sh=newSheet();wrap=mk();tb.appendChild(row)}
+        }
+      });
+    }
+  });
+  sheets.forEach((s,i)=>{s.querySelector('.pg').textContent='صفحة '+(i+1)+' من '+sheets.length});
+  return sheets;
+}
+function infoBar(extra){return `<div class="info"><span>تاريخ الحصر: ${todayLong()}</span>${extra||''}</div>`}
+function itemsTable(list){
+  const rows=list.map((s,i)=>{
+    const ws=weakDetails(s);
+    const det=ws.length?ws.map(w=>`<div><b>${escapeHtml(w.name)}:</b> ${w.lines.map(l=>[l.cat,l.lv?LV_AR[l.lv]:'',l.date?gDate(l.date,{day:'numeric',month:'short'}):'',l.note].filter(Boolean).map(escapeHtml).join('، ')).join(' | ')||'—'}</div>`).join(''):'<span style="color:#888">لا توجد مواد ضعف</span>';
+    return `<tr><td class="c">${i+1}</td><td><b>${escapeHtml(s.name)}</b></td><td class="c" style="font-size:10.5px">${escapeHtml(classOf(s))}</td><td>${ws.map(w=>escapeHtml(w.name)).join('، ')||'—'}</td><td>${det}</td></tr>`});
+  return [
+    {type:'html',newPage:true,html:`<div><h2 class="rt">حصر الطالبات المتأخرات دراسياً</h2>${infoBar('<span>عدد الطالبات: '+list.length+'</span>')}</div>`},
+    {type:'table',cols:'<col style="width:30px"><col style="width:150px"><col style="width:100px"><col style="width:100px"><col>',thead:'<tr><th>م</th><th>اسم الطالبة</th><th>الصف</th><th>مواد الضعف</th><th>التفاصيل والإجراءات</th></tr>',rows}
+  ];
+}
+function itemsDetail(list){
+  const items=[];
+  list.forEach(s=>{
+    const subs=DATA.subjects[s.id]||[],all=(DATA.entries[s.id]||[]).slice().sort((a,b)=>new Date(b.date)-new Date(a.date));
+    const ws=weakSubjects(s);
+    items.push({type:'html',newPage:true,html:`<div><h2 class="rt">${escapeHtml(s.name)}</h2>${infoBar('<span>الصف: '+escapeHtml(classOf(s))+'</span><span>الوضع العام: '+(lvTag(studentOverallLevel(s.id)))+'</span>')}
+      <div class="box"><b>مواد الضعف:</b> ${ws.length?ws.map(w=>escapeHtml(w.name)).join('، '):'لا توجد مواد ضعف'}</div></div>`});
+    const rowsSub=subs.map(sub=>{
+      const lvl=levelFromScore(subjectAverage(s.id,sub.id));
+      const cells=CATS.map(cat=>{const e=all.filter(x=>x.subjectId===sub.id&&x.category===cat)[0];return `<td class="c">${e&&e.level?lvTag(e.level):(e?'ملاحظة':'—')}</td>`}).join('');
+      return `<tr><td><b>${escapeHtml(sub.name)}</b></td><td class="c">${lvTag(lvl)}</td>${cells}</tr>`}).join('');
+    items.push({type:'table',title:'المواد ومستوى الطالبة',cols:'<col><col style="width:90px"><col style="width:90px"><col style="width:90px"><col style="width:90px"><col style="width:90px">',thead:'<tr><th>المادة</th><th>المستوى العام</th>'+CATS.map(c=>'<th>'+c+'</th>').join('')+'</tr>',rows:rowsSub.length?rowsSub.split('</tr>').filter(Boolean).map(x=>x+'</tr>'):['<tr><td colspan="6" class="c">لا توجد مواد</td></tr>']});
+    const rowsLog=all.map(e=>{const l=entryLine(s,e);return `<tr><td class="c">${gDate(l.date,{day:'numeric',month:'short',year:'numeric'})}</td><td>${escapeHtml(l.sub)}</td><td class="c">${escapeHtml(l.cat)}</td><td class="c">${l.lv?lvTag(l.lv):'—'}</td><td>${escapeHtml(l.note)||'—'}</td></tr>`});
+    items.push({type:'table',title:'سجل المتابعة والإجراءات',cols:'<col style="width:78px"><col style="width:90px"><col style="width:70px"><col style="width:70px"><col>',thead:'<tr><th>التاريخ</th><th>المادة</th><th>الجانب</th><th>المستوى</th><th>الملاحظة / الإجراء</th></tr>',rows:rowsLog.length?rowsLog:['<tr><td colspan="5" class="c">لا يوجد سجل بعد</td></tr>']});
+  });
+  return items;
+}
+function buildReport(){
+  const list=scopeStudents();if(!list.length){alert('لا توجد طالبات ضمن هذا الاختيار.');return null}
+  const fmt=document.getElementById('prFmt').value;
+  const sheets=buildPages(fmt==='detail'?itemsDetail(list):itemsTable(list));
+  const pa=document.getElementById('printArea');pa.innerHTML='';sheets.forEach(s=>pa.appendChild(s));
+  document.getElementById('measure').innerHTML='';
+  return sheets;
+}
+function doPrint(){
+  if(!buildReport())return;
+  if(window.navigator.standalone===true){exportPdf(true);return}
+  closeModal('prModal');setTimeout(()=>window.print(),250);
+}
+async function exportPdf(already){
+  if(!already&&!buildReport())return;
+  if(!window.html2canvas||!window.jspdf){alert('أداة PDF لم تُحمّل، تأكدي من الإنترنت.');return}
+  const toast=document.createElement('div');toast.textContent='جاري تجهيز ملف PDF…';
+  toast.style.cssText='position:fixed;bottom:20px;left:16px;right:16px;margin:auto;max-width:320px;background:#1F4E42;color:#fff;border-radius:12px;padding:10px 14px;text-align:center;font-weight:700;z-index:10000';
+  document.body.appendChild(toast);closeModal('prModal');document.body.classList.add('pdf-mode');
+  try{
+    try{await document.fonts.ready}catch(e){}
+    await new Promise(r=>setTimeout(r,250));window.scrollTo(0,0);
+    const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4'});
+    const sh=Array.from(document.querySelectorAll('#printArea .sheet'));
+    for(let i=0;i<sh.length;i++){
+      const r=sh[i].getBoundingClientRect();
+      const cv=await html2canvas(sh[i],{scale:1.6,backgroundColor:'#ffffff',width:794,height:1123,windowWidth:794,x:r.left+window.scrollX,y:r.top+window.scrollY,scrollX:0,scrollY:0});
+      if(i)pdf.addPage();pdf.addImage(cv.toDataURL('image/jpeg',0.88),'JPEG',0,0,210,297);cv.width=0;cv.height=0;
+      toast.textContent='جاري تجهيز ملف PDF… صفحة '+(i+1)+' من '+sh.length;await new Promise(r=>setTimeout(r,30));
+    }
+    const blob=pdf.output('blob'),name='حصر المتأخرات دراسيا '+new Date().toISOString().slice(0,10)+'.pdf';let shared=false;
+    try{const file=new File([blob],name,{type:'application/pdf'});if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});shared=true}}catch(e){if(e&&e.name==='AbortError')shared=true}
+    if(!shared){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
+  }catch(e){console.error(e);alert('تعذّر تصدير الملف، حاولي مرة ثانية.')}
+  finally{document.body.classList.remove('pdf-mode');toast.remove()}
+}
+function printReport(){openPrint(false)}
 function openModal(id){ document.getElementById(id).classList.add('open'); }
 function closeModal(id){ document.getElementById(id).classList.remove('open'); }
 document.querySelectorAll('.modal-backdrop').forEach(bd=>{
