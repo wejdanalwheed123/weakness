@@ -31,7 +31,9 @@
   .sheet td{border:1px solid #B9C4BC;padding:4px 6px;font-size:11.5px;vertical-align:top;line-height:1.6;word-wrap:break-word}
   .sheet tr:nth-child(even) td{background:#F7F9F6}
   .sheet td.c{text-align:center}
+  .sheet tr.f td{border-top:2px solid #6B7F74}
   .lv{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:700;color:#fff}
+  .lv.s{padding:1px 5px;font-size:9.5px;white-space:nowrap}
   .lv.weak{background:#B3462C}.lv.good{background:#C98A3B}.lv.verygood{background:#4C6E9C}.lv.excellent{background:#3D8361}.lv.neutral{background:#8A938D}
   .sheet .ft{position:absolute;bottom:24px;left:40px;right:40px;display:flex;justify-content:space-between;font-size:11.5px;font-weight:700;border-top:1px solid #B9C4BC;padding-top:6px}
   .sheet .pg{position:absolute;bottom:6px;left:0;right:0;text-align:center;font-size:10px;color:#888}
@@ -642,7 +644,7 @@ function processTeacher(){
     if(!DATA.entries[s.id].some(e=>e.id===td.id)){
       const realSub=(DATA.subjects[s.id]||[]).find(x=>x.id===d.subjectId)||(DATA.subjects[s.id]||[]).find(x=>subjKey(x)===d.subjectId);
       DATA.entries[s.id].push({id:td.id, subjectId:realSub?realSub.id:d.subjectId, category:d.category||'سلوك', level:d.level||null,
-        note:((d.note||'')+(d.by?(d.note?' ':'')+'(المعلمة: '+d.by+')':'')).trim(), date:d.date||new Date().toISOString().slice(0,10)});
+        by:d.by||'', note:((d.note||'')+(d.by?(d.note?' ':'')+'(المعلمة: '+d.by+')':'')).trim(), date:d.date||new Date().toISOString().slice(0,10)});
       changed=true;
     }
     done.push(td.ref);
@@ -1243,14 +1245,35 @@ function buildPages(items){
   return sheets;
 }
 function infoBar(extra){return `<div class="info"><span>تاريخ الحصر: ${todayLong()}</span>${extra||''}</div>`}
+function sd(iso){const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(iso||'');return m?'<span style="white-space:nowrap">'+(+m[3])+'/'+(+m[2])+'/'+m[1]+'</span>':(iso||'—')}
+function teacherOf(e){ if(e.by) return e.by; const m=/\(المعلمة:\s*([^)]+)\)/.exec(e.note||''); return m?m[1].trim():''; }
+function cleanNote(e){ return (e.note||'').replace(/\s*\(المعلمة:[^)]*\)/,'').trim(); }
+function lvS(l){ return l?`<span class="lv s ${l}">${LV_AR[l]}</span>`:''; }
+function aspectCells(s,sub,es){
+  const cats=catsFor(sub), order=[cats[0],cats[1],cats[2],cats[3]];
+  return order.map(cat=>{ const e=es.filter(x=>x.category===cat)[0]; return `<td class="c">${e?(e.level?lvS(e.level):'<span style="color:#888">•</span>'):'<span style="color:#bbb">—</span>'}</td>`; }).join('');
+}
 function itemsTable(list){
-  const rows=list.map((s,i)=>{
-    const ws=weakDetails(s);
-    const det=ws.length?ws.map(w=>`<div><b>${escapeHtml(w.name)}:</b> ${w.lines.map(l=>[l.cat,l.lv?LV_AR[l.lv]:'',l.date?gDate(l.date,{day:'numeric',month:'short'}):'',l.note].filter(Boolean).map(escapeHtml).join('، ')).join(' | ')||'—'}</div>`).join(''):'<span style="color:#888">لا توجد مواد ضعف</span>';
-    return `<tr><td class="c">${i+1}</td><td><b>${escapeHtml(s.name)}</b></td><td class="c" style="font-size:10.5px">${escapeHtml(classOf(s))}</td><td>${ws.map(w=>escapeHtml(w.name)).join('، ')||'—'}</td><td>${det}</td></tr>`});
+  const rows=[];
+  list.forEach((s,i)=>{
+    const all=(DATA.entries[s.id]||[]).slice().sort((a,b)=>new Date(b.date)-new Date(a.date));
+    let subs=(DATA.subjects[s.id]||[]).filter(x=>x.track||all.some(e=>e.subjectId===x.id&&e.level==='weak')||levelFromScore(subjectAverage(s.id,x.id))==='weak');
+    if(!subs.length) subs=[null];
+    subs.forEach((sub,k)=>{
+      const es=sub?all.filter(e=>e.subjectId===sub.id):[]; // الأحدث أولاً
+      const last=es[0];
+      const notes=es.filter(e=>cleanNote(e)).slice(0,2).map(e=>'<div><b>'+escapeHtml(e.category)+':</b> '+escapeHtml(cleanNote(e))+'</div>').join('');
+      const teachers=Array.from(new Set(es.map(teacherOf).filter(Boolean))).slice(0,2).join('، ');
+      const first=(k===0);
+      rows.push(`<tr class="${first?'f':''}"><td class="c">${first?(i+1):''}</td><td ${first?'':'style="color:#888"'}>${first?'<b>'+escapeHtml(s.name)+'</b>':'<span style="font-size:10px">'+escapeHtml(s.name.split(' ').slice(0,2).join(' '))+' …</span>'}</td><td class="c" style="font-size:10px">${first?escapeHtml(classOf(s)):''}</td>
+        <td class="c"><b>${sub?escapeHtml(sub.name):'—'}</b></td><td class="c" style="font-size:10.5px">${last?sd(last.date):'—'}</td><td class="c" style="font-size:10.5px">${escapeHtml(teachers)||'—'}</td>
+        ${sub?aspectCells(s,sub,es):'<td class="c">—</td><td class="c">—</td><td class="c">—</td><td class="c">—</td>'}<td style="font-size:10.5px">${notes||'—'}</td></tr>`);
+    });
+  });
   return [
     {type:'html',newPage:true,html:`<div><h2 class="rt">حصر الطالبات المتأخرات دراسياً</h2>${infoBar('<span>عدد الطالبات: '+list.length+'</span>')}</div>`},
-    {type:'table',cols:'<col style="width:30px"><col style="width:150px"><col style="width:100px"><col style="width:100px"><col>',thead:'<tr><th>م</th><th>اسم الطالبة</th><th>الصف</th><th>مواد الضعف</th><th>التفاصيل والإجراءات</th></tr>',rows}
+    {type:'table',cols:'<col style="width:22px"><col style="width:104px"><col style="width:58px"><col style="width:54px"><col style="width:68px"><col style="width:66px"><col style="width:42px"><col style="width:44px"><col style="width:44px"><col style="width:44px"><col>',
+     thead:'<tr><th>م</th><th>اسم الطالبة</th><th>الصف</th><th>المادة</th><th>التاريخ</th><th>اسم المعلمة</th><th>واجبات<br>تسميع</th><th>اختبارات<br>تلاوة</th><th>مشاركة</th><th>سلوك</th><th>الملاحظة / الإجراء</th></tr>',rows}
   ];
 }
 function itemsDetail(list){
@@ -1261,12 +1284,11 @@ function itemsDetail(list){
     items.push({type:'html',newPage:true,html:`<div><h2 class="rt">${escapeHtml(s.name)}</h2>${infoBar('<span>الصف: '+escapeHtml(classOf(s))+'</span><span>الوضع العام: '+(lvTag(studentOverallLevel(s.id)))+'</span>')}
       <div class="box"><b>مواد الضعف:</b> ${ws.length?ws.map(w=>escapeHtml(w.name)).join('، '):'لا توجد مواد ضعف'}</div></div>`});
     const rowsSub=subs.map(sub=>{
-      const lvl=levelFromScore(subjectAverage(s.id,sub.id));
-      const asp=catsFor(sub).map(cat=>{const e=all.filter(x=>x.subjectId===sub.id&&x.category===cat)[0];return cat+': '+(e&&e.level?lvTag(e.level):(e?'ملاحظة':'—'))}).join(' &nbsp;·&nbsp; ');
-      return `<tr><td><b>${escapeHtml(sub.name)}</b></td><td class="c">${lvTag(lvl)}</td><td>${asp}</td></tr>`});
-    items.push({type:'table',title:'المواد ومستوى الطالبة',cols:'<col style="width:110px"><col style="width:90px"><col>',thead:'<tr><th>المادة</th><th>المستوى العام</th><th>الجوانب (آخر تقييم)</th></tr>',rows:rowsSub.length?rowsSub:['<tr><td colspan="3" class="c">لا توجد مواد</td></tr>']});
-    const rowsLog=all.map(e=>{const l=entryLine(s,e);return `<tr><td class="c">${gDate(l.date,{day:'numeric',month:'short',year:'numeric'})}</td><td>${escapeHtml(l.sub)}</td><td class="c">${escapeHtml(l.cat)}</td><td class="c">${l.lv?lvTag(l.lv):'—'}</td><td>${escapeHtml(l.note)||'—'}</td></tr>`});
-    items.push({type:'table',title:'سجل المتابعة والإجراءات',cols:'<col style="width:78px"><col style="width:90px"><col style="width:70px"><col style="width:70px"><col>',thead:'<tr><th>التاريخ</th><th>المادة</th><th>الجانب</th><th>المستوى</th><th>الملاحظة / الإجراء</th></tr>',rows:rowsLog.length?rowsLog:['<tr><td colspan="5" class="c">لا يوجد سجل بعد</td></tr>']});
+      const lvl=levelFromScore(subjectAverage(s.id,sub.id)), es=all.filter(e=>e.subjectId===sub.id);
+      return `<tr><td><b>${escapeHtml(sub.name)}</b>${sub.track?' <span style="color:#B3462C;font-size:10px">(ضعف)</span>':''}</td>${aspectCells(s,sub,es)}<td class="c">${lvTag(lvl)}</td></tr>`});
+    items.push({type:'table',title:'المواد والتقييم حسب الجوانب',cols:'<col><col style="width:70px"><col style="width:70px"><col style="width:70px"><col style="width:70px"><col style="width:80px">',thead:'<tr><th>المادة</th><th>واجبات<br>تسميع</th><th>اختبارات<br>تلاوة</th><th>مشاركة</th><th>سلوك</th><th>المستوى العام</th></tr>',rows:rowsSub.length?rowsSub:['<tr><td colspan="6" class="c">لا توجد مواد</td></tr>']});
+    const rowsLog=all.map(e=>{const l=entryLine(s,e);return `<tr><td class="c">${sd(l.date)}</td><td class="c">${escapeHtml(l.sub)}</td><td class="c">${escapeHtml(l.cat)}</td><td class="c">${l.lv?lvS(l.lv):'—'}</td><td class="c" style="font-size:10.5px">${escapeHtml(teacherOf(e))||'—'}</td><td>${escapeHtml(cleanNote(e))||'—'}</td></tr>`});
+    items.push({type:'table',title:'سجل المتابعة والإجراءات',cols:'<col style="width:66px"><col style="width:72px"><col style="width:62px"><col style="width:54px"><col style="width:84px"><col>',thead:'<tr><th>التاريخ</th><th>المادة</th><th>الجانب</th><th>المستوى</th><th>اسم المعلمة</th><th>الملاحظة / الإجراء</th></tr>',rows:rowsLog.length?rowsLog:['<tr><td colspan="6" class="c">لا يوجد سجل بعد</td></tr>']});
   });
   return items;
 }
