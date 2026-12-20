@@ -1149,7 +1149,7 @@ const LV_AR={weak:'ضعيف',good:'جيد',verygood:'جيد جدًا',excellent:
 function lvTag(l){return `<span class="lv ${l}">${LV_AR[l]||''}</span>`}
 function gDate(iso,opt){if(!iso)return'';try{return new Date(iso+(iso.length<=10?'T12:00:00':'')).toLocaleDateString('ar-SA-u-ca-gregory',opt||{day:'numeric',month:'short',year:'numeric'})}catch(e){return iso}}
 function todayLong(){const d=new Date();return d.toLocaleDateString('ar-SA-u-ca-gregory',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+'م — '+d.toLocaleDateString('ar-SA-u-ca-islamic-umalqura',{day:'numeric',month:'long',year:'numeric'})}
-function weakPrint(s){return (DATA.subjects[s.id]||[]).filter(x=>{const hasE=(DATA.entries[s.id]||[]).some(e=>e.subjectId===x.id);const lv=levelFromScore(subjectAverage(s.id,x.id));return lv==='weak'||(x.track&&!hasE)})}
+function weakPrint(s){return (DATA.subjects[s.id]||[]).filter(x=>{const es=(DATA.entries[s.id]||[]).filter(e=>e.subjectId===x.id);return es.some(e=>e.level==='weak')||levelFromScore(subjectAverage(s.id,x.id))==='weak'||(x.track&&!es.length)})}
 function weakSubjects(s){return (DATA.subjects[s.id]||[]).filter(x=>x.track||levelFromScore(subjectAverage(s.id,x.id))==='weak')}
 function entryLine(s,e){const sub=(DATA.subjects[s.id]||[]).find(x=>x.id===e.subjectId);return {sub:sub?sub.name:'',cat:e.category||'',lv:e.level||'',note:e.note||'',date:e.date||''}}
 function weakDetails(s){ // نص مختصر لكل مادة ضعف
@@ -1272,8 +1272,7 @@ function itemsTable(list){
       const teachers=Array.from(new Set(es.map(teacherOf).filter(Boolean))).slice(0,2).join('، ');
       const first=(k===0);
       rows.push(`<tr class="${first?'f':''}"><td class="c">${first?(i+1):''}</td><td ${first?'':'style="color:#888"'}>${first?'<b>'+escapeHtml(s.name)+'</b>':'<span style="font-size:10px">'+escapeHtml(s.name.split(' ').slice(0,2).join(' '))+' …</span>'}</td><td class="c" style="font-size:10px">${first?escapeHtml(classOf(s)):''}</td>
-        <td class="c"><b>${sub?escapeHtml(sub.name):'—'}</b></td><td class="c" style="font-size:10.5px">${last?sd(last.date):'—'}</td><td class="c" style="font-size:10.5px">${escapeHtml(teachers)||'—'}</td>
-        ${sub?aspectCells(s,sub,es):'<td class="c">—</td>'.repeat(6)}<td style="font-size:10.5px">${notes||'—'}</td></tr>`);
+        ${sub?`<td class="c"><b>${escapeHtml(sub.name)}</b></td><td class="c" style="font-size:10.5px">${last?sd(last.date):'—'}</td><td class="c" style="font-size:10.5px">${escapeHtml(teachers)||'—'}</td>${aspectCells(s,sub,es)}<td style="font-size:10.5px">${notes||'—'}</td>`:'<td class="c" colspan="9" style="color:#8a6d1f;background:#FBF4DC;font-size:10.5px">لم تُحدَّد مادة الضعف بعد</td><td></td>'}</tr>`);
     });
   });
   return [
