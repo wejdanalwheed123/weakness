@@ -1164,7 +1164,7 @@ function openPrint(copyMode){
   const sc=document.getElementById('prScope'),cl=document.getElementById('prCls');
   let opts='';if(selectedStudentId)opts+='<option value="one">هذه الطالبة فقط</option>';
   opts+='<option value="weak">الطالبات اللي عندهن مواد ضعف</option><option value="all">كل الطالبات</option><option value="cls">صف معيّن</option>';
-  sc.innerHTML=opts;sc.value=(selectedStudentId&&!copyMode)?'one':'weak';
+  sc.innerHTML=opts;sc.value='all';
   cl.innerHTML=CLASS_ORDER.map(c=>`<option>${escapeHtml(c)}</option>`).join('');
   document.getElementById('prTitle').textContent=copyMode?'نسخ البيانات (للصقها بملف الإرشاد أو الجروب)':'طباعة الحصر';
   document.getElementById('prBtns').style.display=copyMode?'none':'flex';
@@ -1182,7 +1182,7 @@ function prScopeChange(){
 function scopeStudents(){
   const v=document.getElementById('prScope').value;let list=sortedStudents(DATA.students);
   if(v==='one')list=list.filter(s=>s.id===selectedStudentId);
-  else if(v==='weak')list=list.filter(s=>weakSubjects(s).length>0);
+  else if(v==='weak')list=list.filter(s=>weakPrint(s).length>0);
   else if(v==='cls'){const c=document.getElementById('prCls').value;list=list.filter(s=>classOf(s)===c)}
   return list;
 }
